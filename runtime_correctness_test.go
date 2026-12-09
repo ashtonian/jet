@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -33,11 +34,35 @@ func TestRuntimeWriterFailures(t *testing.T) {
 				if want == nil {
 					want = io.ErrShortWrite
 				}
-				if got := tpl.Execute(failingRuntimeWriter{err}, nil, "data"); !errors.Is(got, want) {
+				got := tpl.Execute(failingRuntimeWriter{err}, nil, "data")
+				if !errors.Is(got, want) {
 					t.Fatalf("got %v, want cause %v", got, want)
+				}
+				// Text nodes pass the failure to node.error, which names the template.
+				// They carry no line number, so the line isn't checked.
+				if source == "text" && !strings.HasPrefix(got.Error(), `Jet Runtime Error ("/runtime":`) {
+					t.Fatalf("got %v, want the template named", got)
 				}
 			}
 		})
+	}
+}
+
+func TestRuntimeWriterUnwrap(t *testing.T) {
+	var out bytes.Buffer
+	var unwrapped io.Writer
+	vars := VarMap{}.SetFunc("writer", func(a Arguments) reflect.Value {
+		w, ok := a.Runtime().Writer.(interface{ Unwrap() io.Writer })
+		if ok {
+			unwrapped = w.Unwrap()
+		}
+		return reflect.Value{}
+	})
+	if err := runtimeTemplate(t, `{{ writer() }}`).Execute(&out, vars, nil); err != nil {
+		t.Fatal(err)
+	}
+	if unwrapped != &out {
+		t.Fatalf("got %T, want the writer passed to Execute", unwrapped)
 	}
 }
 

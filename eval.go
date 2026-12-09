@@ -82,6 +82,12 @@ func (w checkedWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// Unwrap returns the writer passed to Execute, for functions that need its
+// other methods, such as http.Flusher.
+func (w checkedWriter) Unwrap() io.Writer {
+	return w.writer
+}
+
 func (w *escapeeWriter) Write(b []byte) (int, error) {
 	if w.set.escapee == nil {
 		return w.Writer.Write(b)
@@ -268,7 +274,10 @@ func (st *Runtime) recover(err *error) {
 			panic(recovered)
 		}
 	}
-	if failure != nil {
+	// A write failure that reached node.error is already wrapped with the
+	// template and line; keep that. Otherwise a SafeWriter or Renderer ignored
+	// it, so report the failure itself.
+	if failure != nil && !errors.Is(*err, failure) {
 		*err = failure
 	}
 }
